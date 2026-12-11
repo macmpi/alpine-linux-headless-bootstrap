@@ -6,7 +6,7 @@
 ##  Install minimal sys-based Alpine with Home-assistant docker image (with tailscale and mosquitto)
 ##  This script may be run onto any Alpine device (armhf/armv7/aarch64/x86/x86_64).
 ##  e.g., on 512MB PiZeroW (armhf), uses ~290MB RAM while running; leaves ~170MB RAM available
-##  Home-Assistant 32bit last release is 2025.11.3 
+##  Home-Assistant 32bit last release is 2025.11.3
 ##  With zram RAM compression, PiZero2W may run latest Home-Assistant releases on 64bit aarch64.
 
 # HOW TO USE (Customize MY_xxxx values to your needs. Defaults are ok for Pi)
@@ -138,25 +138,51 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 	RAM="\$(power2 \$RAM)"
 	# 64-bit devices with usable RAM up to 1Gb: enable zram
 	if [ "\$RAM" -le 1024 ] && uname -m | grep -q 64; then
-		# see https://wiki.alpinelinux.org/wiki/Zram
+		# Setting zram https://wiki.alpinelinux.org/wiki/Zram
 		apk add zram-init
-		RAM=\$((2*\$RAM)) # 2xRAM as with zstd compression ratio is well over 3x (~3.8)
 		cat <<-EOF2 >/etc/conf.d/zram-init
-			# settings for \$RAM MB zram
 			load_on_start=yes
 			unload_on_stop=yes
 			num_devices=1
 			type0=swap
-			size0=\$RAM
+			TARGET_PERCENT=150
+			AVAILABLE_MEM_MB=$(($(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024))
+			size0=$((AVAILABLE_MEM_MB * TARGET_PERCENT / 100))
 			algo0=zstd
+
+			#rc_after=""
+			#rc_depend=""
+			rc_before="bootmisc tmpfiles.setup"
 			EOF2
 		cat <<-EOF2 >/etc/sysctl.d/99-vm-zram-parameters.conf
-			# Optimized settings for zram
-			# https://wiki.archlinux.org/title/Zram#Optimizing_swap_on_zram
-			vm.swappiness = 180
-			vm.watermark_boost_factor = 0
-			vm.watermark_scale_factor = 125
-			vm.page-cluster = 0
+			# Aggressive zram swapping (RAM-only, no disk penalty)
+			# Goal: Maximize available memory via compression during ZHA spike
+
+			# Use zram aggressively (no disk latency penalty)
+			vm.swappiness=60
+
+			# Reclaim memory when approaching zram limits
+			vm.watermark_scale_factor=150
+
+			# Reclaim filesystem cache under pressure
+			vm.vfs_cache_pressure=60
+
+			# Reduce stat overhead
+			vm.stat_interval=30
+
+			# OOM prevention
+			vm.oom_dump_tasks=0
+			vm.panic_on_oom=0
+
+			# Memory compaction
+			vm.compact_memory=1
+
+			# Single page I/O (less zram thrashing)
+			vm.page-cluster=0
+
+			# Lazy dirty flushing
+			vm.dirty_writeback_centisecs=1500
+			vm.dirty_expire_centisecs=2000
 			EOF2
 		rc-update add zram-init boot
 	fi
