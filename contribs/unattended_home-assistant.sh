@@ -233,7 +233,7 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 		echo "Stopping home-assistant to free-up RAM..."
 		docker stop homeassistant >/dev/null 2>&1
 		echo "Updating home-assistant..."
-		docker-compose pull && docker-compose up -d && docker image prune -af
+		docker-compose pull && docker-compose up -d --remove-orphans && docker image prune -af
 		EOF2
 	chmod +x /home/$MY_USER/update_container.sh
 	chown $MY_USER /home/$MY_USER/update_container.sh
