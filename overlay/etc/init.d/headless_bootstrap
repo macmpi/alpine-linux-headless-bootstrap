@@ -7,8 +7,6 @@ description="Headless main boostrappring script"
 name="Headless bootstrap"
 
 command="/tmp/.ALHB/headless_bootstrap"
-command_background=true
-pidfile="/run/${RC_SVCNAME}.pid"
 
 depend() {
 	use logger
