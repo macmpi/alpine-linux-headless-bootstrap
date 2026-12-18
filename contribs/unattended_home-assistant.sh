@@ -127,7 +127,7 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 		# Reclaim ~48MB more RAM for CPU (GPU minimal)
 		# https://wiki.alpinelinux.org/wiki/Raspberry_Pi#Customize_config.txt_and_usercfg.txt
 		apk add raspberrypi-bootloader-cutdown
-		echo "gpu_mem=16" >> /boot/config.txt
+		sed -i '/^include usercfg.txt$/i gpu_mem=16' /boot/config.txt
 		# brcmfmac options for improved wifi stability
 		# https://wiki.alpinelinux.org/wiki/Raspberry_Pi#Wireless_drivers
 		apk info -e raspberrypi-firmware-nonfree-brcmfmac-conf >/dev/null 2>&1 || \
