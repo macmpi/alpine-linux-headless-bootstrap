@@ -123,14 +123,15 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 	apk upgrade --available
 
 	# Pi specific tweaks
-	if grep -q "Raspberry Pi" /proc/device-tree/model 2>/dev/null; then
+	if grep -qs "Raspberry Pi" /proc/device-tree/model; then
 		# Reclaim ~48MB more RAM for CPU (GPU minimal)
 		# https://wiki.alpinelinux.org/wiki/Raspberry_Pi#Customize_config.txt_and_usercfg.txt
 		apk add raspberrypi-bootloader-cutdown
 		echo "gpu_mem=16" >> /boot/config.txt
 		# brcmfmac options for improved wifi stability
 		# https://wiki.alpinelinux.org/wiki/Raspberry_Pi#Wireless_drivers
-		echo "options brcmfmac roamoff=1 feature_disable=0x282000" > /etc/modprobe.d/brcmfmac.conf
+		apk info -e raspberrypi-firmware-nonfree-brcmfmac-conf >/dev/null 2>&1 || \
+			echo "options brcmfmac roamoff=1 feature_disable=0x282000" > /etc/modprobe.d/rpi-brcmfmac.conf
 	fi
 
 	power2() { echo "x=l(\$1)/l(2); scale=0; 2^((x+0.5)/1)" | bc -l; } # round to nearest power of 2
