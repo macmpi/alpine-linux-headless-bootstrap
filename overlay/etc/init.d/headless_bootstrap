@@ -10,8 +10,19 @@ command="/tmp/.ALHB/headless_bootstrap"
 
 depend() {
 	use logger
-    want dev-settle
-    need localmount
-    before agetty.ttyGS0 net firstboot sshd
-    after bootmisc hwdrivers hostname modules seedrng sysctl syslog
+	want dev-settle
+	need localmount
+	before tiny-cloud-boot agetty.ttyGS0 firstboot net sshd
+	after bootmisc hwdrivers hostname modules seedrng sysctl syslog
 }
+
+start_pre() {
+	if [ -e /etc/runlevels/boot/tiny-cloud-boot ]; then
+		rc-update del "${RC_SVCNAME}" >/dev/null 2>&1
+		rm -f /etc/init.d/"${RC_SVCNAME}"
+		rm -f /etc/modprobe.d/alhb-brcmfmac.conf
+		rm -rf /tmp/.ALBH
+		eerror "tiny-cloud is installed; aborting ALHB"
+	fi
+}
+
