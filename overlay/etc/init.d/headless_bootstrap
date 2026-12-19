@@ -17,11 +17,12 @@ depend() {
 }
 
 start_pre() {
+	rc-update del "$RC_SVCNAME" >/dev/null 2>&1
+	rm -f "/etc/init.d/$RC_SVCNAME" || true
+
 	if [ -e /etc/runlevels/boot/tiny-cloud-boot ]; then
-		rc-update del "${RC_SVCNAME}" >/dev/null 2>&1
-		rm -f /etc/init.d/"${RC_SVCNAME}"
 		rm -f /etc/modprobe.d/alhb-brcmfmac.conf
-		rm -rf /tmp/.ALBH
+		rm -rf /tmp/.ALHB
 		eerror "tiny-cloud is installed; aborting ALHB"
 	fi
 }

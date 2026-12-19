@@ -309,11 +309,18 @@ if install -m755 "${ovlpath}"/unattended.sh /tmp/headless_unattended >/dev/null 
 		description="Headless unattended setup script (optional)"
 		name="Headless unattended"
 
-		command="/tmp/headless_unattended"
-		command_background=true
-		pidfile="/run/headless_unattended.pid"
+		command="/tmp/\$RC_SVCNAME"
+		depend() {
+			after firstboot
+		}
+
+		start_pre() {
+			rc-update del "\$RC_SVCNAME" >/dev/null 2>&1
+			rm -f "/etc/init.d/\$RC_SVCNAME" || true
+		}
 		EOF
 	chmod +x /etc/init.d/headless_unattended
+	rc-update add headless_unattended default
 	rc-update --update
 fi
 
@@ -321,10 +328,6 @@ fi
 rc-service seedrng restart || rc-service urandom restart
 
 _setup_networking
-
-service firstboot start
-# let firstboot settle if needed (WARNING may block if wget does not timeout in getting keys!)
-while ! service firstboot status | grep -q started; do sleep 0.1; done
 
 # Test latest available version online.
 # Can be skipped by creating a 'opt-out'-named dummy file aside apkovl file.
@@ -359,21 +362,10 @@ _restore "/etc/hostname"
 # remove brcmfmac options file
 rm -f /etc/modprobe.d/alhb-brcmfmac.conf
 
-# Remove from runlevels to avoid spurious openrc recalls from unattended script.
-rm -f /etc/runlevels/*/headless_bootstrap
-
-openrc -n default
-
-# Run unattended script if available.
-if [ -f /tmp/headless_unattended ]; then
-	_logger "Starting headless_unattended service"
-	rc-service headless_unattended start
-fi
-
-# clear all headless services
-rm -f /etc/init.d/headless_*
-
 _logger "Clean-up done, enjoy !"
+
+# If available unattended script will start with default runlevel.
+[ -f /tmp/headless_unattended ] && _logger "Starting headless_unattended service"
 
 exit 0
 
