@@ -25,6 +25,24 @@ _restore() {
 # shellcheck disable=SC2142  # known special case
 alias _logger='logger -st "${0##*/}"'
 
+_wait_service() {
+local TIMEOUT=2 ret=1
+
+if [ -f /etc/init.d/"$1" ]; then
+	if timeout -s INT $TIMEOUT sh -c "while [ ! -L /run/openrc/started/$1 ]; do sleep 0.1; done"; then
+		echo "Service $1 started"
+		ret=0
+	else
+		echo "Timed out waiting for service $1"
+		ret=1
+	fi
+else
+	echo "No service $1"
+	ret=2
+fi
+return $ret
+}
+
 _setup_sshd() {
 ## Setup temporary SSH server (root login, no password):
 # we use some bundled (or optionaly provided) keys to avoid generation at startup and save time.
@@ -338,9 +356,8 @@ grep -q "^#NO_SSH$" /tmp/headless_unattended >/dev/null 2>&1 \
 	|| _setup_sshd
 
 _logger "Initial setup done, cleaning-up now..."
-# let sshd settle if needed
-if command -v sshd >/dev/null 2>&1; then
-	while ! service sshd status | grep -q started; do sleep 0.1; done
+
+if _wait_service sshd; then
 	/tmp/.ALHB/tiny-mdns-ann --ssh >/dev/null 2>&1 &
 else
 	/tmp/.ALHB/tiny-mdns-ann >/dev/null 2>&1 &
@@ -349,10 +366,7 @@ rm -f /etc/ssh/sshd_config.d/alhb.conf
 _restore "/etc/conf.d/sshd"
 apk del alhb_ssh 2>/dev/null
 
-# let wpa_supplicant settle if needed
-if command -v wpa_supplicant >/dev/null 2>&1; then
-	while ! service wpa_supplicant status | grep -q started; do sleep 0.1; done
-fi
+_wait_service wpa_supplicant
 _restore "/etc/wpa_supplicant/wpa_supplicant.conf"
 apk del alhb_wpa 2>/dev/null
 
