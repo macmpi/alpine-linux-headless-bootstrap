@@ -17,26 +17,37 @@
 # - execute: doas ./update_container.sh
 # - be patient as initial home-assistant image pull may take (very) long time, ~1h15 on PiZero
 # - then setup home-assistant from remote machine via Web interface (avoid logs to preserve SD)
-# - associate tailscale to your account info if needed for remote access (enabled by default)
-# - finetune mosquitto if needed (enabled by default, WARNING unsecured anonymous allowed on port 1883)
+# - associate tailscale to your account info if needed for remote access
+# - finetune mosquitto if needed (WARNING unsecured anonymous allowed on port 1883)
 
 ## CUSTOMIZE values below to your needs
 MY_USER="alpine" # admin account user name
 MY_PASS="enipla" # password for that user
+MY_TZ="Europe/Paris" # prefered timezone
 MY_IFACE="wlan0" # network interface to be used; may be eth0, etc...(DHCP by default)
 MY_DISK="mmcblk0" # WARNING: this disk dev will be erased for good -- double-check!!
 MY_BOOT="${MY_DISK}p1" # dev partition for bootfs on related disk, usually 1st partition
 MY_ROOT="${MY_DISK}p2" # dev partition for rootfs related disk, may be 3rd if swap is present
 MY_ROOT_SIZE="$((6*2*1024))" # rootfs partition size in MB (allow twice the minimum size for containers updates)
-# set to false if willing to use none, or sibling containers (check availability for arch)
-NATIVE_TAILSCALE=true
-NATIVE_MQTT=true
+# set to native/container if willing to use (check availability for arch)
+TAILSCALE=
+MQTT=
 
 # Uncomment to redirect stdout and errors to logfile as service won't show messages
 # exec 1>>/tmp/alhb.log 2>&1
 
 # shellcheck disable=SC2142  # known special case
 alias _logger='logger -st "${0##*/}"'
+
+# This script requires internet access
+if ! timeout -s INT 30 sh -c '
+    until wget -q -T 5 --spider --no-check-certificate http://alpinelinux.org >/dev/null 2>&1; do
+        sleep 2
+    done
+'; then
+    _logger "Timed out waiting for DNS/internet"
+    exit 1
+fi
 
 # Last Home Assistant docker image for 32-bit (armhf,armv7,x86) is tagged '2025.11.3' not 'stable'
 # https://www.home-assistant.io/blog/2025/06/11/release-20256/#deprecating-installation-methods-and-32-bit-architectures
@@ -75,7 +86,7 @@ cat <<-EOF > /tmp/ANSWERFILE
 	iface $MY_IFACE inet dhcp
 	"
 	DNSOPTS=""
-	TIMEZONEOPTS=UTC
+	TIMEZONEOPTS="${MY_TZ:-UTC}"
 	PROXYOPTS=none
 	APKREPOSOPTS="-1 -c"
 	USEROPTS="-a -u $MY_USER"
@@ -94,7 +105,7 @@ _logger "Prepare sys-setup script"
 cat <<-EOF1 >/tmp/setup_homeassistant.sh
 	#!/bin/sh
 
-	alias _logger='logger -st "${0##*/}"'
+	alias _logger='logger -st "\${0##*/}"'
 
 	if install -m644 "$MY_TMP"/interfaces /etc/network/interfaces >/dev/null 2>&1; then
 		_logger "Imported interfaces file"
@@ -141,23 +152,23 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 	if [ "\$RAM" -le 1024 ] && uname -m | grep -q 64; then
 		# Setting zram https://wiki.alpinelinux.org/wiki/Zram
 		apk add zram-init
-		cat <<-EOF2 >/etc/conf.d/zram-init
+		cat <<-'EOF2' >/etc/conf.d/zram-init
 			load_on_start=yes
 			unload_on_stop=yes
 			num_devices=1
 			type0=swap
 			TARGET_PERCENT=150
-			AVAILABLE_MEM_MB=$(($(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024))
-			size0=$((AVAILABLE_MEM_MB * TARGET_PERCENT / 100))
+			AVAILABLE_MEM_MB=\$((\$(awk '/MemTotal/ {print \$2}' /proc/meminfo) / 1024))
+			size0=\$((AVAILABLE_MEM_MB * TARGET_PERCENT / 100))
 			algo0=zstd
 
 			#rc_after=""
 			#rc_depend=""
 			rc_before="bootmisc tmpfiles.setup"
 			EOF2
-		cat <<-EOF2 >/etc/sysctl.d/99-vm-zram-parameters.conf
+		cat <<-'EOF2' >/etc/sysctl.d/99-vm-zram-parameters.conf
 			# Aggressive zram swapping (RAM-only, no disk penalty)
-			# Goal: Maximize available memory via compression during ZHA spike
+			# Goal: Maximize available memory via compression during HA spikes
 
 			# Use zram aggressively (no disk latency penalty)
 			vm.swappiness=60
@@ -215,9 +226,9 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 		    restart: unless-stopped
 		    network_mode: host
 		    environment:
-		      - TZ=Europe/Paris
-		      - PUID=$(id -u $MY_USER)
-		      - PGID=$(id -u $MY_USER)
+		      - TZ=${MY_TZ:-UTC}
+		      - PUID=\$(id -u $MY_USER)
+		      - PGID=\$(id -u $MY_USER)
 		      - UMASK=007
 		    volumes:
 		      - /run/dbus:/run/dbus:ro
@@ -225,10 +236,10 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 		EOF2
 	chown $MY_USER /home/$MY_USER/compose.yaml
 
-	cat <<-EOF2 >/home/$MY_USER/update_container.sh
+	cat <<-'EOF2' >/home/$MY_USER/update_container.sh
 		#!/bin/sh
 
-		! [ "$(id -u)" -eq 0 ] && { echo "Please run with administrator privileges." >&2; exit 1; }
+		! [ "\$(id -u)" -eq 0 ] && { echo "Please run with administrator privileges." >&2; exit 1; }
 
 		echo "This may be (very) long...grab a coffee (or more)!"
 		echo "Stopping home-assistant to free-up RAM..."
@@ -240,21 +251,61 @@ cat <<-EOF1 >/tmp/setup_homeassistant.sh
 	chown $MY_USER /home/$MY_USER/update_container.sh
 
 	# Optional native add-on components (set install option accordingly)
-	if [ "$NATIVE_TAILSCALE" = "true" ]; then
-		apk add tailscale
-		# do not run as root
-		sed -i 's/^#command_user=.*/command_user=\"tailscale:tailscale\"/' /etc/conf.d/tailscale
-		rc-update add tailscale default
-	fi
-	if [ "$NATIVE_MQTT" = "true" ]; then
-		apk add mosquitto
-		# WARNING unsecured anonymous: add password file & disable anonymous
-		cat <<-EOF2 >>/etc/mosquitto/mosquitto.conf
-			allow_anonymous true
-			listener 1883
-			EOF2
-		rc-update add mosquitto default
-	fi
+	TAILSCALE=$TAILSCALE
+	case \$TAILSCALE in
+		native)
+			apk add tailscale
+			# do not run as root
+			sed -i 's/^#command_user=.*/command_user=\"tailscale:tailscale\"/' /etc/conf.d/tailscale
+			rc-update add tailscale default
+		;;
+		container)
+			cat <<-'EOF2' >>/home/$MY_USER/compose.yaml
+
+				  tailscale:
+				    image: tailscale/tailscale:latest
+				    container_name: tailscale
+				    hostname: home-assistant
+				    network_mode: host
+				    environment:
+				      - TS_AUTHKEY=<tskey-YOUR-AUTH-KEY>
+				      - TS_STATE_DIR=/var/lib/tailscale
+				      - TS_USERSPACE=false
+				      - TS_DEBUG_FIREWALL_MODE=nftables
+				    volumes:
+				      - ./tailscale-state:/var/lib/tailscale
+				    devices:
+				      - /dev/net/tun:/dev/net/tun
+				    cap_add:
+				      - net_admin
+				      - net_raw
+				    restart: unless-stopped
+				EOF2
+		;;
+	esac
+	MQTT=$MQTT
+	case \$MQTT in
+		native)
+			apk add mosquitto
+			# WARNING unsecured anonymous: add password file & disable anonymous
+			cat <<-'EOF2' >>/etc/mosquitto/mosquitto.conf
+				allow_anonymous true
+				listener 1883
+				EOF2
+			rc-update add mosquitto default
+			;;
+		container)
+			cat <<-'EOF2' >>/home/$MY_USER/compose.yaml
+
+				  mosquitto:
+				    image: eclipse-mosquitto:latest
+				    container_name: mosquitto
+				    network_mode: host
+				    command: mosquitto -c /mosquitto-no-auth.conf
+				    restart: unless-stopped
+				EOF2
+		;;
+	esac
 
 	EOF1
 chmod +x /tmp/setup_homeassistant.sh
