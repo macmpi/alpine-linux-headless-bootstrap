@@ -14,6 +14,7 @@
 ## CUSTOMIZE values below to your needs
 MY_USER="alpine" # admin account user name
 MY_PASS="enipla" # password for that user
+MY_TZ="Europe/Paris" # prefered timezone
 MY_IFACE="wlan0" # network interface to be used; may be eth0, etc...(DHCP by default)
 MY_HOSTNAME="alpine-sys"
 MY_DISK="mmcblk0" # WARNING: this disk dev will be erased for good -- double-check!!
@@ -26,6 +27,16 @@ MY_ROOT_SIZE="$((6*1024))" # rootfs partition size in MB (6GB for example)
 
 # shellcheck disable=SC2142  # known special case
 alias _logger='logger -st "${0##*/}"'
+
+# This script requires internet access
+if ! timeout -s INT 30 sh -c '
+    until wget -q -T 5 --spider --no-check-certificate http://alpinelinux.org >/dev/null 2>&1; do
+        sleep 2
+    done
+'; then
+    _logger "Timed out waiting for DNS/internet"
+    exit 1
+fi
 
 # grab used ovl filename from dmesg
 ovl="$( dmesg | grep -o 'Loading user settings from .*:' | awk '{print $5}' | sed 's/:.*$//' )"
@@ -56,7 +67,7 @@ cat <<-EOF > /tmp/ANSWERFILE
 	iface $MY_IFACE inet dhcp
 	"
 	DNSOPTS=""
-	TIMEZONEOPTS=UTC
+	TIMEZONEOPTS="${MY_TZ:-UTC}"
 	PROXYOPTS=none
 	APKREPOSOPTS="-1 -c"
 	USEROPTS="-a -u $MY_USER"
@@ -75,7 +86,7 @@ _logger "Prepare sys-setup script"
 cat <<-EOF >/tmp/sys-setup.sh
 	#!/bin/sh
 
-	alias _logger='logger -st "${0##*/}"'
+	alias _logger='logger -st "\${0##*/}"'
 
 	if install -m644 "$MY_TMP"/interfaces /etc/network/interfaces >/dev/null 2>&1; then
 		_logger "Imported interfaces file"
